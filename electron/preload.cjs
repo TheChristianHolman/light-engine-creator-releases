@@ -10,4 +10,7 @@ contextBridge.exposeInMainWorld("le", {
   /** look for lighting boxes on the network */
   find: () => ipcRenderer.invoke("le-find"),
   systemAudio: true,
+  /** macOS: "granted", "denied", "not-determined" ... for hearing this computer's own sound */
+  soundAccess: () => ipcRenderer.invoke("le-sound-access"),
+  openSoundSettings: () => ipcRenderer.invoke("le-sound-settings"),
 });

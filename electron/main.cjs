@@ -1,6 +1,6 @@
 // Light Engine Creator desktop shell. Shows the launcher, starts the app's own local server
 // (this computer only), then opens the instrument. Runs the same on Windows, macOS and Linux.
-const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session, shell, systemPreferences } = require("electron");
 const dgram = require("node:dgram");
 const { fork } = require("node:child_process");
 const path = require("node:path");
@@ -68,6 +68,10 @@ ipcMain.on("le-artnet", async (_e, host, universe, data) => {
 // virtual lights: a pretend lighting box inside the app. It only ever hears this computer.
 ipcMain.handle("le-virtual", async (_e, on) => { const s = await socket(); virtualOn = !!on && !s.sendOnly; return { on: virtualOn, blocked: !!s.sendOnly }; });
 // look for lighting boxes on the network: ask everyone, wait a moment, report who answered
+// Whether macOS will let this app hear the computer's own sound, and a shortcut to the setting that decides it.
+// macOS ties that permission to the exact build, so it has to be given again after an update.
+ipcMain.handle("le-sound-access", () => (process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted"));
+ipcMain.handle("le-sound-settings", () => shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"));
 ipcMain.handle("le-find", async () => {
   const s = await socket();
   if (s.sendOnly) return { blocked: true, boxes: [] };
@@ -106,7 +110,7 @@ async function main() {
   mainWin = win;
   // "listen to this computer": hand the page the sound this computer is playing, for the in-app demo
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
-    desktopCapturer.getSources({ types: ["screen"] }).then((sources) => callback({ video: sources[0], audio: "loopback" })).catch(() => callback({}));
+    desktopCapturer.getSources({ types: ["screen"] }).then((sources) => (sources.length ? callback({ video: sources[0], audio: "loopback" }) : callback({}))).catch(() => callback({}));
   });
   win.setMenuBarVisibility(false);
   // While a night runs the page asks not to be closed, so a stray click cannot end a show. Without this
