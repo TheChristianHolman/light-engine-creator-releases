@@ -1,6 +1,6 @@
 // Light Engine Creator desktop shell. Shows the launcher, starts the app's own local server
 // (this computer only), then opens the instrument. Runs the same on Windows, macOS and Linux.
-const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session, shell } = require("electron");
 const dgram = require("node:dgram");
 const { fork } = require("node:child_process");
 const path = require("node:path");
@@ -28,22 +28,58 @@ async function startServer() {
   });
 }
 
-// DMX over the network. Only plain IPv4 addresses on the local network are accepted, and only DMX-sized data.
-let udp = null, artSeq = 0;
+// DMX over the network. One socket on the Art-Net port does everything: sends to nodes, hears their replies
+// when the app looks for them, and receives the app's own data when the virtual lights are switched on.
+// Only plain IPv4 addresses on the local network are accepted, and only DMX-sized data.
+let udp = null, udpReady = null, artSeq = 0, virtualOn = false, mainWin = null;
+const found = new Map();
 const LOCAL_V4 = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|2\.\d{1,3}\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|127\.0\.0\.1|255\.255\.255\.255)$/;
-ipcMain.on("le-artnet", (_e, host, universe, data) => {
+const str = (b, from, len) => { const end = b.indexOf(0, from); return b.toString("latin1", from, Math.min(end < 0 ? from + len : end, from + len)).replace(/[^\x20-\x7e]/g, "").trim(); };
+function socket() {
+  if (udpReady) return udpReady;
+  udpReady = new Promise((resolve) => {
+    const s = dgram.createSocket({ type: "udp4", reuseAddr: true });
+    s.on("error", () => { if (!udp) { // the port is taken by another lighting program: fall back to send-only
+      const out = dgram.createSocket("udp4"); out.on("error", () => {}); out.bind(() => { try { out.setBroadcast(true); } catch {} udp = out; udp.sendOnly = true; resolve(udp); });
+    } });
+    s.on("message", (msg, from) => {
+      if (msg.length < 12 || msg.toString("latin1", 0, 7) !== "Art-Net") return;
+      const op = msg.readUInt16LE(8);
+      if (op === 0x2100 && msg.length >= 108) found.set(from.address, { address: from.address, name: str(msg, 44, 64) || str(msg, 26, 18) || "lighting box", outputs: msg.length > 173 ? msg[173] : 0 });
+      else if (op === 0x5000 && virtualOn && from.address === "127.0.0.1" && msg.length >= 20 && mainWin && !mainWin.isDestroyed()) {
+        const len = Math.min(msg.readUInt16BE(16), msg.length - 18, 512);
+        mainWin.webContents.send("le-virtual-dmx", msg.readUInt16LE(14) + 1, new Uint8Array(msg.subarray(18, 18 + len)));
+      }
+    });
+    s.bind(6454, () => { try { s.setBroadcast(true); } catch {} udp = s; resolve(udp); });
+  });
+  return udpReady;
+}
+ipcMain.on("le-artnet", async (_e, host, universe, data) => {
   if (!LOCAL_V4.test(host) || !(universe >= 1 && universe <= 16) || !data || data.length > 512) return;
-  if (!udp) { udp = dgram.createSocket("udp4"); udp.on("error", () => {}); udp.bind(() => { try { udp.setBroadcast(true); } catch {} }); }
+  const s = await socket();
   const len = Math.max(2, data.length + (data.length % 2));
   const p = Buffer.alloc(18 + len);
   p.write("Art-Net\0", 0, "latin1"); p.writeUInt16LE(0x5000, 8); p.writeUInt16BE(14, 10);
   p[12] = (artSeq = (artSeq % 255) + 1); p[13] = 0; p.writeUInt16LE(universe - 1, 14); p.writeUInt16BE(len, 16);
   Buffer.from(data).copy(p, 18);
-  udp.send(p, 6454, host, () => {});
+  s.send(p, 6454, host, () => {});
+});
+// virtual lights: a pretend lighting box inside the app. It only ever hears this computer.
+ipcMain.handle("le-virtual", async (_e, on) => { const s = await socket(); virtualOn = !!on && !s.sendOnly; return { on: virtualOn, blocked: !!s.sendOnly }; });
+// look for lighting boxes on the network: ask everyone, wait a moment, report who answered
+ipcMain.handle("le-find", async () => {
+  const s = await socket();
+  if (s.sendOnly) return { blocked: true, boxes: [] };
+  found.clear();
+  const poll = Buffer.alloc(14); poll.write("Art-Net\0", 0, "latin1"); poll.writeUInt16LE(0x2000, 8); poll.writeUInt16BE(14, 10); poll[12] = 0; poll[13] = 0;
+  for (const to of ["255.255.255.255", "2.255.255.255", "10.255.255.255"]) s.send(poll, 6454, to, () => {});
+  await new Promise((r) => setTimeout(r, 1800));
+  return { blocked: false, boxes: [...found.values()] };
 });
 
 function allowHardware(ses) {
-  const ok = new Set(["media", "midi", "midiSysex", "serial", "clipboard-sanitized-write", "fullscreen"]);
+  const ok = new Set(["media", "display-capture", "midi", "midiSysex", "serial", "clipboard-sanitized-write", "fullscreen"]);
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ok.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => ok.has(permission));
   ses.setDevicePermissionHandler(() => true);
@@ -67,6 +103,11 @@ async function main() {
     width: 1500, height: 980, minWidth: 1024, minHeight: 700, show: false, backgroundColor: "#86867f", title: "Light Engine Creator",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), additionalArguments: [`--le-site=${SITE}`, `--le-version=${pkg.version}`], backgroundThrottling: false },
   });
+  mainWin = win;
+  // "listen to this computer": hand the page the sound this computer is playing, for the in-app demo
+  session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+    desktopCapturer.getSources({ types: ["screen"] }).then((sources) => callback({ video: sources[0], audio: "loopback" })).catch(() => callback({}));
+  });
   win.setMenuBarVisibility(false);
   // While a night runs the page asks not to be closed, so a stray click cannot end a show. Without this
   // handler that request silently blocks the window from ever closing. Ask the person instead.
@@ -83,6 +124,8 @@ async function main() {
 }
 
 app.setName("Light Engine Creator");
+// lets macOS hand over the sound the computer is playing (needs macOS 13 or newer and screen recording permission)
+app.commandLine.appendSwitch("enable-features", "MacLoopbackAudioForScreenShare");
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(main);

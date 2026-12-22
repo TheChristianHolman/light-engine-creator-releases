@@ -4,4 +4,10 @@ contextBridge.exposeInMainWorld("le", {
   desktop: true, site: arg("site"), version: arg("version"),
   /** send one DMX universe over the network as Art-Net. host is an IPv4 address; universe is 1-based */
   artnet: (host, universe, data) => ipcRenderer.send("le-artnet", String(host), Number(universe), data),
+  /** switch the pretend lighting box on or off. cb gets each universe exactly as it arrived over the network */
+  virtual: (on) => ipcRenderer.invoke("le-virtual", !!on),
+  onVirtual: (cb) => { ipcRenderer.removeAllListeners("le-virtual-dmx"); ipcRenderer.on("le-virtual-dmx", (_e, universe, data) => cb(universe, data)); },
+  /** look for lighting boxes on the network */
+  find: () => ipcRenderer.invoke("le-find"),
+  systemAudio: true,
 });
