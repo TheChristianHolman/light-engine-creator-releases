@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Light Engine Creator</title>
+<style>
+html,body{margin:0;height:100%;background:transparent;font-family:"Albert Sans","Helvetica Neue",Arial,sans-serif;color:#161615;-webkit-user-select:none;overflow:hidden}
+.dev{position:absolute;inset:14px;border-radius:26px;background:linear-gradient(168deg,#f1f1ed,#d6d6d0);box-shadow:inset 0 2px 0 #fff,inset 0 -5px 0 rgba(0,0,0,.09),0 3px 0 #b0b0aa,0 6px 0 #9a9a94;padding:26px 30px;display:flex;flex-direction:column;gap:18px;-webkit-app-region:drag}
+.top{display:flex;align-items:center;gap:12px}
+.dot{width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#ff9a6b,#ff5a1f 60%);box-shadow:0 3px 0 #b83a0c}
+.name{font-weight:700;font-size:18px;letter-spacing:-.02em}
+.scr{flex:1;background:linear-gradient(#2b2b2a,#161616);border-radius:16px;padding:11px;box-shadow:inset 0 2px 0 rgba(255,255,255,.22),0 4px 0 #3b3b39,0 9px 0 #1c1c1b,0 22px 24px -8px rgba(0,0,0,.55)}
+.glass{height:100%;box-sizing:border-box;border-radius:7px;background:#060606;color:#f5f5f2;padding:20px 24px;display:flex;flex-direction:column;justify-content:space-between}
+.big{font-weight:300;font-size:64px;line-height:.9;letter-spacing:-.05em}
+.cap{font-size:12px;color:#b8b8b2}
+.steps{display:grid;grid-template-columns:repeat(16,1fr);gap:5px}
+.steps i{height:22px;border-radius:4px;background:linear-gradient(#fbfbf8,#e2e2dc);box-shadow:0 3px 0 #a3a39d}
+.steps i.on{background:linear-gradient(#ff7a45,#f04f14);box-shadow:0 3px 0 #b83a0c,0 0 12px rgba(255,90,31,.7)}
+</style></head>
+<body><div class="dev">
+<div class="top"><span class="dot"></span><span class="name">light engine creator</span><span style="color:#3a3a36;margin-left:auto" id="v"></span></div>
+<div class="scr"><div class="glass"><div><div class="cap">state</div><div class="big">warming up</div></div><div class="cap" id="msg">starting the engine</div></div></div>
+<div class="steps" id="steps"></div>
+</div>
+<script>
+const s=document.getElementById("steps");for(let i=0;i<16;i++)s.appendChild(document.createElement("i"));
+let n=0;const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+if(still)s.children[0].className="on";else setInterval(()=>{[...s.children].forEach((c,i)=>c.className=i===n%16?"on":"");n++;},120);
+document.getElementById("v").textContent=new URLSearchParams(location.search).get("v")||"";
+</script></body></html>
