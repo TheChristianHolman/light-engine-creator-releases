@@ -1,6 +1,6 @@
 // Light Engine Creator desktop shell. Shows the launcher, starts the app's own local server
 // (this computer only), then opens the instrument. Runs the same on Windows, macOS and Linux.
-const { app, BrowserWindow, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, session, shell } = require("electron");
 const { fork } = require("node:child_process");
 const path = require("node:path");
 const pkg = require("../package.json");
@@ -53,6 +53,15 @@ async function main() {
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), additionalArguments: [`--le-site=${SITE}`, `--le-version=${pkg.version}`], backgroundThrottling: false },
   });
   win.setMenuBarVisibility(false);
+  // While a night runs the page asks not to be closed, so a stray click cannot end a show. Without this
+  // handler that request silently blocks the window from ever closing. Ask the person instead.
+  win.webContents.on("will-prevent-unload", (event) => {
+    const choice = process.env.LE_TEST_CLOSE ? 1 : dialog.showMessageBoxSync(win, {
+      type: "question", buttons: ["Keep the night running", "End the night and close"], defaultId: 0, cancelId: 0,
+      message: "A night is running", detail: "Closing now ends the night. Everything recorded so far is kept, and the app will offer to close it out next time it opens.",
+    });
+    if (choice === 1) event.preventDefault();
+  });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   await win.loadURL(`http://127.0.0.1:${port}/`);
   setTimeout(() => { win.show(); if (!splash.isDestroyed()) splash.close(); }, Math.max(0, 1400 - (Date.now() - started)));
