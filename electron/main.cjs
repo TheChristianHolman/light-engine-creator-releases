@@ -1,6 +1,7 @@
 // Light Engine Creator desktop shell. Shows the launcher, starts the app's own local server
 // (this computer only), then opens the instrument. Runs the same on Windows, macOS and Linux.
-const { app, BrowserWindow, dialog, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
+const dgram = require("node:dgram");
 const { fork } = require("node:child_process");
 const path = require("node:path");
 const pkg = require("../package.json");
@@ -26,6 +27,20 @@ async function startServer() {
     setTimeout(() => reject(new Error("engine server did not start")), 20000);
   });
 }
+
+// DMX over the network. Only plain IPv4 addresses on the local network are accepted, and only DMX-sized data.
+let udp = null, artSeq = 0;
+const LOCAL_V4 = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|2\.\d{1,3}\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|127\.0\.0\.1|255\.255\.255\.255)$/;
+ipcMain.on("le-artnet", (_e, host, universe, data) => {
+  if (!LOCAL_V4.test(host) || !(universe >= 1 && universe <= 16) || !data || data.length > 512) return;
+  if (!udp) { udp = dgram.createSocket("udp4"); udp.on("error", () => {}); udp.bind(() => { try { udp.setBroadcast(true); } catch {} }); }
+  const len = Math.max(2, data.length + (data.length % 2));
+  const p = Buffer.alloc(18 + len);
+  p.write("Art-Net\0", 0, "latin1"); p.writeUInt16LE(0x5000, 8); p.writeUInt16BE(14, 10);
+  p[12] = (artSeq = (artSeq % 255) + 1); p[13] = 0; p.writeUInt16LE(universe - 1, 14); p.writeUInt16BE(len, 16);
+  Buffer.from(data).copy(p, 18);
+  udp.send(p, 6454, host, () => {});
+});
 
 function allowHardware(ses) {
   const ok = new Set(["media", "midi", "midiSysex", "serial", "clipboard-sanitized-write", "fullscreen"]);
