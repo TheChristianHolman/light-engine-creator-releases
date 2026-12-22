@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("le", {
   onVirtual: (cb) => { ipcRenderer.removeAllListeners("le-virtual-dmx"); ipcRenderer.on("le-virtual-dmx", (_e, universe, data) => cb(universe, data)); },
   /** look for lighting boxes on the network */
   find: () => ipcRenderer.invoke("le-find"),
+  /** is this box still answering? null when this computer cannot tell */
+  alive: (host) => ipcRenderer.invoke("le-alive", String(host)),
   systemAudio: true,
   /** macOS: "granted", "denied", "not-determined" ... for hearing this computer's own sound */
   soundAccess: () => ipcRenderer.invoke("le-sound-access"),

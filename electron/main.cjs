@@ -2,6 +2,7 @@
 // (this computer only), then opens the instrument. Runs the same on Windows, macOS and Linux.
 const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session, shell, systemPreferences } = require("electron");
 const dgram = require("node:dgram");
+const os = require("node:os");
 const { fork } = require("node:child_process");
 const path = require("node:path");
 const pkg = require("../package.json");
@@ -67,30 +68,52 @@ ipcMain.on("le-artnet", async (_e, host, universe, data) => {
 });
 // virtual lights: a pretend lighting box inside the app. It only ever hears this computer.
 ipcMain.handle("le-virtual", async (_e, on) => { const s = await socket(); virtualOn = !!on && !s.sendOnly; return { on: virtualOn, blocked: !!s.sendOnly }; });
-// look for lighting boxes on the network: ask everyone, wait a moment, report who answered
 // Whether macOS will let this app hear the computer's own sound, and a shortcut to the setting that decides it.
 // macOS ties that permission to the exact build, so it has to be given again after an update.
 ipcMain.handle("le-sound-access", () => (process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted"));
 ipcMain.handle("le-sound-settings", () => shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"));
+const pollPacket = () => { const p = Buffer.alloc(14); p.write("Art-Net\0", 0, "latin1"); p.writeUInt16LE(0x2000, 8); p.writeUInt16BE(14, 10); return p; };
+// Every network this computer is on, by its own "everyone" address. The general one only leaves through one of
+// them, usually Wi-Fi, so a box on the network cable would never be asked.
+const everyone = () => {
+  const out = new Set(["255.255.255.255", "2.255.255.255", "10.255.255.255"]);
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) {
+    if (i.internal || (i.family !== "IPv4" && i.family !== 4)) continue;
+    const a = i.address.split(".").map(Number), m = i.netmask.split(".").map(Number);
+    out.add(a.map((x, k) => (x & m[k]) | (~m[k] & 255)).join("."));
+  }
+  return [...out];
+};
+// is one box still there? true, false, or null when this computer cannot hear replies
+ipcMain.handle("le-alive", async (_e, host) => {
+  if (!LOCAL_V4.test(String(host))) return null;
+  const s = await socket();
+  if (s.sendOnly) return null;
+  found.delete(host);
+  s.send(pollPacket(), 6454, host, () => {});
+  for (let i = 0; i < 15 && !found.has(host); i++) await new Promise((r) => setTimeout(r, 100));
+  return found.has(host);
+});
+// look for lighting boxes on the network: ask everyone, wait a moment, report who answered
 ipcMain.handle("le-find", async () => {
   const s = await socket();
   if (s.sendOnly) return { blocked: true, boxes: [] };
   found.clear();
-  const poll = Buffer.alloc(14); poll.write("Art-Net\0", 0, "latin1"); poll.writeUInt16LE(0x2000, 8); poll.writeUInt16BE(14, 10); poll[12] = 0; poll[13] = 0;
-  for (const to of ["255.255.255.255", "2.255.255.255", "10.255.255.255"]) s.send(poll, 6454, to, () => {});
+  for (const to of everyone()) s.send(pollPacket(), 6454, to, () => {});
   await new Promise((r) => setTimeout(r, 1800));
   return { blocked: false, boxes: [...found.values()] };
 });
 
 function allowHardware(ses) {
-  const ok = new Set(["media", "display-capture", "midi", "midiSysex", "serial", "clipboard-sanitized-write", "fullscreen"]);
+  const ok = new Set(["media", "display-capture", "midi", "midiSysex", "serial", "clipboard-sanitized-write", "fullscreen", "screen-wake-lock"]);
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ok.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => ok.has(permission));
   ses.setDevicePermissionHandler(() => true);
-  // The app asks for "the DMX box": prefer an FTDI-based box (ENTTEC and compatibles), else the first port.
+  // The app asks for "the DMX box": prefer an FTDI-based box (ENTTEC and compatibles), else any USB port. Never a
+  // Bluetooth or built-in port, which would open happily with nothing on the end of it.
   ses.on("select-serial-port", (event, ports, _wc, callback) => {
     event.preventDefault();
-    const pick = ports.find((p) => p.vendorId === "1027") || ports[0];
+    const pick = ports.find((p) => p.vendorId === "1027") || ports.find((p) => p.vendorId);
     callback(pick ? pick.portId : "");
   });
 }
@@ -122,7 +145,8 @@ async function main() {
     });
     if (choice === 1) event.preventDefault();
   });
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: "deny" }; });
+  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(`http://127.0.0.1:${port}/`)) e.preventDefault(); });
   await win.loadURL(`http://127.0.0.1:${port}/`);
   setTimeout(() => { win.show(); if (!splash.isDestroyed()) splash.close(); }, Math.max(0, 1400 - (Date.now() - started)));
 }
