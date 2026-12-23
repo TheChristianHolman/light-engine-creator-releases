@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld("le", {
   /** the phone remote: a code and PIN for one phone, what the phones show, and what they press */
   remote: { invite: () => ipcRenderer.invoke("le-remote-invite"), stopInvite: () => ipcRenderer.send("le-remote-stop-invite"), state: (s) => ipcRenderer.send("le-remote-state", s), drop: (id) => ipcRenderer.send("le-remote-drop", id), close: () => ipcRenderer.send("le-remote-close"),
     on: (cb) => { ipcRenderer.removeAllListeners("le-remote"); ipcRenderer.on("le-remote", (_e, m) => cb(m)); } },
+  /** the video wall: Resolume, spoken to by its own small program */
+  wall: { connect: (host, port) => ipcRenderer.send("le-wall", { type: "connect", host: String(host), port: Number(port) }), close: () => ipcRenderer.send("le-wall", { type: "close" }), do: (a) => ipcRenderer.send("le-wall", { type: "do", a }),
+    find: (port) => ipcRenderer.invoke("le-wall-ask", { what: "find", port: Number(port) || 8080 }), thumb: (id, last) => ipcRenderer.invoke("le-wall-ask", { what: "thumb", id: String(id), last: String(last) }),
+    on: (cb) => { ipcRenderer.removeAllListeners("le-wall"); ipcRenderer.on("le-wall", (_e, s) => cb(s)); } },
   /** switch the pretend lighting box on or off. cb gets each universe exactly as it arrived over the network */
   virtual: (on) => ipcRenderer.invoke("le-virtual", !!on),
   onVirtual: (cb) => { ipcRenderer.removeAllListeners("le-virtual-dmx"); ipcRenderer.on("le-virtual-dmx", (_e, universe, data) => cb(universe, data)); },

@@ -68,6 +68,23 @@ ipcMain.on("le-remote-stop-invite", () => remote.stopInvite());
 ipcMain.on("le-remote-drop", (_e, id) => remote.drop(String(id)));
 ipcMain.on("le-remote-close", () => remote.close());
 
+// ---- the video wall. Its own program, started the first time a room needs it, and started again if it ever stops ----
+let wall = null, wallAt = null, askN = 0; const asks = new Map();
+function wallProgram() {
+  if (wall || app.isQuitting) return wall;
+  const w = fork(path.join(__dirname, "wall.cjs"), [], { stdio: ["ignore", "ignore", "ignore", "ipc"] }); wall = w;
+  w.on("message", (m) => { if (!m) return; if (m.type === "state" && mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-wall", m.state); if (m.type === "answer" && asks.has(m.n)) { asks.get(m.n)(m.v); asks.delete(m.n); } });
+  w.on("error", () => {}); w.on("exit", () => { if (wall !== w) return; wall = null; for (const f of asks.values()) f(null); asks.clear(); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-wall", { on: false }); if (wallAt && !app.isQuitting) setTimeout(() => toWall(wallAt), 1000); });
+  return w;
+}
+function toWall(m) { const w = wallProgram(); if (w) try { w.send(m); } catch { /* it is about to be started again */ } }
+ipcMain.on("le-wall", (_e, m) => {
+  if (!m || !["connect", "close", "do"].includes(m.type)) return;
+  if (m.type === "connect") { if (!LOCAL_V4.test(m.host) || m.host.startsWith("255.")) return; wallAt = m; } else if (m.type === "close") { wallAt = null; if (!wall) return; } else if (!wallAt) return;
+  toWall(m);
+});
+ipcMain.handle("le-wall-ask", (_e, q) => new Promise((done) => { const n = ++askN, t = setTimeout(() => { asks.delete(n); done(null); }, 25000); asks.set(n, (v) => { clearTimeout(t); done(v); }); toWall({ type: "ask", n, what: q && q.what, port: q && q.port, id: q && q.id, last: q && q.last }); }));
+
 // Fog and lasers only leave this computer while the watchdog (guard.cjs, a separate program) is up and watching.
 let guard = null, guardOk = false; const risky = new Set();
 /** outputs the watchdog had to switch off. Each stays off until it has been let go of, so nothing comes back by itself when a frozen app wakes up */
@@ -195,5 +212,5 @@ else {
   app.whenReady().then(main);
   app.on("window-all-closed", () => app.quit());
   startGuard();
-  app.on("before-quit", () => { app.isQuitting = true; try { remote.close(); } catch {} try { server && server.kill(); } catch {} try { guard && guard.disconnect(); } catch {} });
+  app.on("before-quit", () => { app.isQuitting = true; try { remote.close(); } catch {} try { server && server.kill(); } catch {} try { guard && guard.disconnect(); } catch {} try { wall && wall.disconnect(); } catch {} });
 }
