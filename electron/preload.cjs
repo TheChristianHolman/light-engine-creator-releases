@@ -11,6 +11,12 @@ contextBridge.exposeInMainWorld("le", {
   find: () => ipcRenderer.invoke("le-find"),
   /** is this box still answering? null when this computer cannot tell */
   alive: (host) => ipcRenderer.invoke("le-alive", String(host)),
+  /** the page is on the screen: a new version that says this is kept */
+  ready: () => ipcRenderer.send("le-ready"),
+  /** is there an update this app can take by itself? */
+  updateCheck: () => ipcRenderer.invoke("le-update-check").catch(() => null),
+  /** fetch it, check it, and open again on it */
+  updateInstall: () => ipcRenderer.invoke("le-update-install"),
   systemAudio: true,
   /** macOS: "granted", "denied", "not-determined" ... for hearing this computer's own sound */
   soundAccess: () => ipcRenderer.invoke("le-sound-access"),

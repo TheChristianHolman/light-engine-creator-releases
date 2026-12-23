@@ -13,7 +13,10 @@ const net = require("node:net");
 // against it. So it takes the first free port from this short fixed list, which in practice is the first.
 const PORTS = [47815, 47816, 47817, 47818];
 const free = (port) => new Promise((resolve) => { const s = net.createServer(); s.once("error", () => resolve(false)); s.listen(port, "127.0.0.1", () => s.close(() => resolve(true))); });
-async function pickPort() { for (const p of PORTS) if (await free(p)) return p; return 0; }
+async function pickPort() {
+  // straight after an update the version before it may still be letting go of the address
+  if (process.argv.includes("--le-again")) for (let i = 0; i < 40 && !(await free(PORTS[0])); i++) await new Promise((r) => setTimeout(r, 125));
+  for (const p of PORTS) if (await free(p)) return p; return 0; }
 let server = null;
 
 async function startServer() {

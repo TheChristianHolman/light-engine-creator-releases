@@ -1,11 +1,12 @@
 {
   "name": "light-engine-creator",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Light Engine Creator",
   "author": "Light Engine Creator",
   "private": true,
-  "main": "electron/main.cjs",
+  "main": "electron/boot.cjs",
   "leSite": "https://light-engine-creator.replit.app",
+  "leShell": 1,
   "scripts": {
     "dist": "electron-builder --publish never"
   },
