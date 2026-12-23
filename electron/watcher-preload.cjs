@@ -1,0 +1,2 @@
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("w", { ready: () => ipcRenderer.send("le-ready"), screens: () => ipcRenderer.invoke("le-w-screens"), choose: (s) => ipcRenderer.send("le-w-choose", s), login: (on) => ipcRenderer.send("le-w-login", !!on), leave: () => ipcRenderer.send("le-w-leave"), access: () => ipcRenderer.invoke("le-sound-settings"), on: (cb) => ipcRenderer.on("le-w", (_e, m) => cb(m)), hello: () => ipcRenderer.send("le-w-hello") });

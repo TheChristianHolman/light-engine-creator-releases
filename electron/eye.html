@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>eye</title><script>
+// Looks at one screen and keeps the average colour of 16 by 6 patches. Averaged as light, not as numbers, so colours stay true.
+const C = 16, R = 6, W = 64, H = 36, LIN = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
+async function look() {
+  let st; try { st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { max: 480 }, height: { max: 270 }, frameRate: { max: 30 } }, audio: false }); } catch { return false; }
+  const v = document.createElement("video"); v.muted = true; v.srcObject = st; await v.play().catch(() => {});
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; let live = true; st.getVideoTracks()[0].onended = () => { live = false; };
+  setInterval(() => {
+    if (!live || v.readyState < 2) return; g.drawImage(v, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data, o = new Uint8Array(C * R * 3), pw = W / C, ph = H / R;
+    for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) { let r = 0, gg = 0, b = 0; for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) { const k = ((y * ph + j) * W + x * pw + i) * 4; r += LIN[d[k]]; gg += LIN[d[k + 1]]; b += LIN[d[k + 2]]; } const n = pw * ph, q = (y * C + x) * 3; o[q] = Math.round(255 * (r / n) ** (1 / 2.2)); o[q + 1] = Math.round(255 * (gg / n) ** (1 / 2.2)); o[q + 2] = Math.round(255 * (b / n) ** (1 / 2.2)); }
+    eye.rgb(o);
+  }, 40); return true;
+}
+</script>

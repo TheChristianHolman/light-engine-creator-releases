@@ -85,6 +85,34 @@ ipcMain.on("le-wall", (_e, m) => {
 });
 ipcMain.handle("le-wall-ask", (_e, q) => new Promise((done) => { const n = ++askN, t = setTimeout(() => { asks.delete(n); done(null); }, 25000); asks.set(n, (v) => { clearTimeout(t); done(v); }); toWall({ type: "ask", n, what: q && q.what, port: q && q.port, id: q && q.id, last: q && q.last }); }));
 
+// ---- the live picture on the wall, as colours only (eye.cjs) ----
+const { Eye, Teller, Asker, screens } = require("./eye.cjs");
+const toMain = (ch, v) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, v); };
+let eye = null, asker = null; const eyeFrame = (d) => toMain("le-eye-rgb", new Uint8Array(d)), eyeState = (s) => toMain("le-eye-state", s);
+const screenOf = (s) => (s && typeof s === "object" ? { id: String(s.id).slice(0, 80), name: String(s.name).slice(0, 80), display: String(s.display || "").slice(0, 40), kind: s.kind === "window" ? "window" : "screen" } : null);
+ipcMain.handle("le-eye-screens", () => screens());
+ipcMain.on("le-eye", (_e, m) => {
+  if (!m) return; const s = screenOf(m.screen);
+  if (s) { if (asker) asker.stop(); eye = eye || new Eye(eyeFrame, eyeState); void eye.watch(s); }
+  else if (m.host) { if (eye) eye.stop(); asker = asker || new Asker(eyeFrame, eyeState); asker.ask(String(m.host)); }
+  else { if (eye) eye.stop(); if (asker) asker.stop(); }
+});
+// ---- "this computer runs the video wall": the app opens as the eye and nothing else ----
+const fs = require("node:fs"), ROLE = () => path.join(app.getPath("userData"), "wall-computer.json");
+const role = () => { try { return JSON.parse(fs.readFileSync(ROLE(), "utf8")); } catch { return null; } };
+const reopen = () => { const args = process.argv.slice(1).filter((a) => a !== "--le-again").concat("--le-again"); app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args } : { args }); app.exit(0); };
+ipcMain.on("le-wall-computer", () => { try { fs.writeFileSync(ROLE(), "{}"); } catch { return; } reopen(); });
+function watcher(cfg) {
+  const save = () => { try { fs.writeFileSync(ROLE(), JSON.stringify(cfg)); } catch { /* chosen again next time */ } };
+  const win = new BrowserWindow({ width: 900, height: 720, minWidth: 720, minHeight: 520, backgroundColor: "#dcdcd6", title: "Light Engine Creator, wall computer", webPreferences: { preload: path.join(__dirname, "watcher-preload.cjs"), backgroundThrottling: false } }); win.setMenuBarVisibility(false);
+  let st = { ok: false, why: "" }, shown = 0; const mine = Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === "IPv4" && !a.internal && LOCAL_V4.test(a.address)).map((a) => a.address);
+  const tell = () => { if (!win.isDestroyed()) win.webContents.send("le-w", { ...st, screen: cfg.screen || null, askers: [...new Set([...teller.askers.values()].map((a) => a.address))], busy: teller.busy, mine, login: canLogin && app.getLoginItemSettings().openAtLogin, mac: process.platform === "darwin" }); }, canLogin = process.platform !== "linux";
+  const teller = new Teller(() => tell()), look = new Eye((d) => { teller.send(d); if (Date.now() - shown > 120 && !win.isDestroyed()) { shown = Date.now(); win.webContents.send("le-w", { rgb: new Uint8Array(d) }); } }, (s) => { st = s; tell(); });
+  ipcMain.handle("le-w-screens", () => screens()); ipcMain.on("le-w-hello", tell); ipcMain.on("le-w-choose", (_e, s) => { cfg.screen = screenOf(s); save(); st = { ok: false, why: "" }; void look.watch(cfg.screen); tell(); });
+  ipcMain.on("le-w-login", (_e, on) => { if (canLogin) app.setLoginItemSettings({ openAtLogin: !!on }); tell(); }); ipcMain.on("le-w-leave", () => { try { fs.unlinkSync(ROLE()); } catch { /* already gone */ } if (canLogin) app.setLoginItemSettings({ openAtLogin: false }); reopen(); });
+  win.on("closed", () => app.quit()); void win.loadFile(path.join(__dirname, "watcher.html")); if (cfg.screen) void look.watch(cfg.screen);
+}
+
 // Fog and lasers only leave this computer while the watchdog (guard.cjs, a separate program) is up and watching.
 let guard = null, guardOk = false; const risky = new Set();
 /** outputs the watchdog had to switch off. Each stays off until it has been let go of, so nothing comes back by itself when a frozen app wakes up */
@@ -172,6 +200,7 @@ function allowHardware(ses) {
 }
 
 async function main() {
+  const wallOnly = role(); if (wallOnly) return watcher(wallOnly);
   const splash = new BrowserWindow({ width: 560, height: 380, frame: false, transparent: true, resizable: false, show: false, alwaysOnTop: true, skipTaskbar: true });
   splash.loadFile(path.join(__dirname, "launcher.html"), { query: { v: pkg.version } });
   splash.once("ready-to-show", () => splash.show());
@@ -183,7 +212,7 @@ async function main() {
     width: 1500, height: 980, minWidth: 1024, minHeight: 700, show: false, backgroundColor: "#86867f", title: "Light Engine Creator",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), additionalArguments: [`--le-site=${SITE}`, `--le-version=${pkg.version}`], backgroundThrottling: false },
   });
-  mainWin = win;
+  mainWin = win; win.on("closed", () => app.quit()); // the eye has a window of its own, which nobody can see to close
   // "listen to this computer": hand the page the sound this computer is playing, for the in-app demo
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
     desktopCapturer.getSources({ types: ["screen"] }).then((sources) => (sources.length ? callback({ video: sources[0], audio: "loopback" }) : callback({}))).catch(() => callback({}));

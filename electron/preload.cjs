@@ -13,6 +13,11 @@ contextBridge.exposeInMainWorld("le", {
   wall: { connect: (host, port) => ipcRenderer.send("le-wall", { type: "connect", host: String(host), port: Number(port) }), close: () => ipcRenderer.send("le-wall", { type: "close" }), do: (a) => ipcRenderer.send("le-wall", { type: "do", a }),
     find: (port) => ipcRenderer.invoke("le-wall-ask", { what: "find", port: Number(port) || 8080 }), thumb: (id, last) => ipcRenderer.invoke("le-wall-ask", { what: "thumb", id: String(id), last: String(last) }),
     on: (cb) => { ipcRenderer.removeAllListeners("le-wall"); ipcRenderer.on("le-wall", (_e, s) => cb(s)); } },
+  /** the live colours of the wall: watch a screen of this computer, or ask the wall computer */
+  eye: { screens: () => ipcRenderer.invoke("le-eye-screens"), watch: (screen) => ipcRenderer.send("le-eye", { screen }), ask: (host) => ipcRenderer.send("le-eye", { host: String(host) }), stop: () => ipcRenderer.send("le-eye", {}),
+    on: (rgb, state) => { ipcRenderer.removeAllListeners("le-eye-rgb"); ipcRenderer.removeAllListeners("le-eye-state"); ipcRenderer.on("le-eye-rgb", (_e, d) => rgb(d)); ipcRenderer.on("le-eye-state", (_e, s) => state(s)); } },
+  /** make this computer the one that runs the video wall. The app opens again as that */
+  wallComputer: () => ipcRenderer.send("le-wall-computer"),
   /** switch the pretend lighting box on or off. cb gets each universe exactly as it arrived over the network */
   virtual: (on) => ipcRenderer.invoke("le-virtual", !!on),
   onVirtual: (cb) => { ipcRenderer.removeAllListeners("le-virtual-dmx"); ipcRenderer.on("le-virtual-dmx", (_e, universe, data) => cb(universe, data)); },
