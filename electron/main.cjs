@@ -59,9 +59,42 @@ function socket() {
   });
   return udpReady;
 }
-ipcMain.on("le-artnet", async (_e, host, universe, data) => {
-  if (!LOCAL_V4.test(host) || !(universe >= 1 && universe <= 16) || !data || data.length > 512) return;
-  const s = await socket();
+// ---- the phone remote. Nothing listens on the network until someone presses "connect a phone" ----
+const { Remote } = require("./remote.cjs");
+const remote = new Remote((m) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-remote", m); });
+ipcMain.handle("le-remote-invite", async () => { try { await remote.open(); return remote.invite(); } catch (e) { return { error: e && e.code === "EADDRINUSE" ? "busy" : "failed" }; } });
+ipcMain.on("le-remote-state", (_e, s) => remote.push(s));
+ipcMain.on("le-remote-stop-invite", () => remote.stopInvite());
+ipcMain.on("le-remote-drop", (_e, id) => remote.drop(String(id)));
+ipcMain.on("le-remote-close", () => remote.close());
+
+// Fog and lasers only leave this computer while the watchdog (guard.cjs, a separate program) is up and watching.
+let guard = null, guardOk = false; const risky = new Set();
+/** outputs the watchdog had to switch off. Each stays off until it has been let go of, so nothing comes back by itself when a frozen app wakes up */
+const latched = new Set();
+let seenAt = 0;
+const trip = () => { for (const k of risky) latched.add(k); risky.clear(); };
+function startGuard() {
+  if (app.isQuitting) return;
+  const g = fork(path.join(__dirname, "guard.cjs"), [], { stdio: ["ignore", "ignore", "ignore", "ipc"] }); guard = g;
+  g.on("message", (m) => { if (m && m.type === "ready") guardOk = true; if (m && m.type === "tripped") trip(); });
+  g.on("error", () => {}); g.on("exit", () => { guardOk = false; trip(); if (guard === g) setTimeout(startGuard, 1000); });
+}
+/** data with the risky channels put out, unless the watchdog has just been told about them */
+function guarded(host, universe, data, channels) {
+  const list = Array.isArray(channels) ? channels.filter((c) => Number.isInteger(c) && c >= 0 && c < data.length) : [], key = `${host} ${universe}`;
+  if (!list.length) { latched.delete(key); if (risky.delete(key) && guardOk) try { guard.send({ type: "off", universe }); } catch {} return data; }
+  const safe = Buffer.alloc(512); Buffer.from(data).copy(safe); for (const c of list) safe[c] = 0;
+  // this process may be the one that froze: then the watchdog has already acted, whatever order the messages arrive in
+  if (risky.has(key) && Date.now() - seenAt > 400) trip();
+  seenAt = Date.now();
+  if (!guardOk || latched.has(key)) return safe.subarray(0, data.length); // after a trip, everything has to be let go of first
+  try { guard.send({ type: "on", host, universe, safe: safe.toString("base64") }); } catch { return safe.subarray(0, data.length); }
+  risky.add(key); return data;
+}
+ipcMain.on("le-artnet", async (_e, host, universe, raw, channels) => {
+  if (!LOCAL_V4.test(host) || !(universe >= 1 && universe <= 16) || !raw || raw.length > 512) return;
+  const s = await socket(), data = guarded(host, universe, raw, channels);
   const len = Math.max(2, data.length + (data.length % 2));
   const p = Buffer.alloc(18 + len);
   p.write("Art-Net\0", 0, "latin1"); p.writeUInt16LE(0x5000, 8); p.writeUInt16BE(14, 10);
@@ -161,5 +194,6 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(main);
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => { try { server && server.kill(); } catch {} });
+  startGuard();
+  app.on("before-quit", () => { app.isQuitting = true; try { remote.close(); } catch {} try { server && server.kill(); } catch {} try { guard && guard.disconnect(); } catch {} });
 }

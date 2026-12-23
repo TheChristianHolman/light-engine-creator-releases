@@ -3,7 +3,12 @@ const arg = (name) => (process.argv.find((a) => a.startsWith(`--le-${name}=`)) |
 contextBridge.exposeInMainWorld("le", {
   desktop: true, site: arg("site"), version: arg("version"),
   /** send one DMX universe over the network as Art-Net. host is an IPv4 address; universe is 1-based */
-  artnet: (host, universe, data) => ipcRenderer.send("le-artnet", String(host), Number(universe), data),
+  artnet: (host, universe, data, risky) => ipcRenderer.send("le-artnet", String(host), Number(universe), data, risky || []),
+  /** this version has the watchdog that switches fog and lasers off if the app freezes */
+  guard: true,
+  /** the phone remote: a code and PIN for one phone, what the phones show, and what they press */
+  remote: { invite: () => ipcRenderer.invoke("le-remote-invite"), stopInvite: () => ipcRenderer.send("le-remote-stop-invite"), state: (s) => ipcRenderer.send("le-remote-state", s), drop: (id) => ipcRenderer.send("le-remote-drop", id), close: () => ipcRenderer.send("le-remote-close"),
+    on: (cb) => { ipcRenderer.removeAllListeners("le-remote"); ipcRenderer.on("le-remote", (_e, m) => cb(m)); } },
   /** switch the pretend lighting box on or off. cb gets each universe exactly as it arrived over the network */
   virtual: (on) => ipcRenderer.invoke("le-virtual", !!on),
   onVirtual: (cb) => { ipcRenderer.removeAllListeners("le-virtual-dmx"); ipcRenderer.on("le-virtual-dmx", (_e, universe, data) => cb(universe, data)); },
