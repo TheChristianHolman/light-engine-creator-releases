@@ -1,7 +1,7 @@
 // Speaks to ShowXpress over the network, the way its own phone app does (its published "external application" protocol).
 // It asks for the list of buttons, and presses or lets go of one by its name. Nothing here can change the show itself.
 const net = require("node:net"), os = require("node:os");
-const norm = (s) => String(s).trim().toLowerCase().replace(/\s+/g, " ");
+const norm = (s) => String(s).replace(/[\s~]+/g, " ").trim().toLowerCase(); // a "~" is a line break in a button's name
 const plain = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16) || 32)).replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n) || 32)).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 const attr = (s, n) => { const m = new RegExp(`\\b${n}\\s*=\\s*["'\u201c\u201d]([^"'\u201c\u201d]*)`, "i").exec(s); return m ? plain(m[1]) : ""; };
 
