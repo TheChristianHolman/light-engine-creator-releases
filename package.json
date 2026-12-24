@@ -1,6 +1,6 @@
 {
   "name": "light-engine-creator",
-  "version": "0.17.2",
+  "version": "0.18.0",
   "description": "Light Engine Creator",
   "author": "Light Engine Creator",
   "private": true,
@@ -41,6 +41,7 @@
       "category": "public.app-category.music",
       "extendInfo": {
         "NSAudioCaptureUsageDescription": "Light Engine Creator listens to the music this computer is playing so the lights can follow it.",
+        "NSLocalNetworkUsageDescription": "Light Engine Creator talks to the lighting box, ShowXpress or the video wall computer on your network.",
         "NSMicrophoneUsageDescription": "Light Engine Creator listens to the music in the room so the lights can follow it."
       }
     },

@@ -85,6 +85,18 @@ ipcMain.on("le-wall", (_e, m) => {
 });
 ipcMain.handle("le-wall-ask", (_e, q) => new Promise((done) => { const n = ++askN, t = setTimeout(() => { asks.delete(n); done(null); }, 25000); asks.set(n, (v) => { clearTimeout(t); done(v); }); toWall({ type: "ask", n, what: q && q.what, port: q && q.port, id: q && q.id, last: q && q.last }); }));
 
+// ---- ShowXpress on the network. The password stays on this computer, out of the room file and the reports ----
+const { ShowXpress } = require("./sx.cjs");
+const SX = () => path.join(app.getPath("userData"), "showxpress.json"), sxPassword = () => { try { return String(JSON.parse(require("node:fs").readFileSync(SX(), "utf8")).password || ""); } catch { return ""; } };
+let sx = null, sxState = null; const sxTell = (s) => { sxState = s; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-sx", s); };
+ipcMain.on("le-sx", (_e, m) => {
+  if (!m) return;
+  if (m.type === "password") { try { require("node:fs").writeFileSync(SX(), JSON.stringify({ password: String(m.password || "").replace(/[|\r\n]/g, "").slice(0, 80) }), { mode: 0o600 }); } catch { /* asked again next time */ } if (sx && sx.at) sx.connect({ ...sx.at, password: sxPassword() }); }
+  else if (m.type === "connect") { const port = Number(m.port) || 7348; if (!LOCAL_V4.test(m.host) || m.host.startsWith("255.") || port < 1 || port > 65535) return; sx = sx || new ShowXpress(sxTell); if (sx.at && sx.at.host === m.host && sx.at.port === port) { if (sxState) sxTell(sxState); return; } sx.connect({ host: m.host, port, password: sxPassword() }); }
+  else if (m.type === "close") { if (sx) sx.close(); }
+  else if (m.type === "do" && sx) sx.do(String(m.name).slice(0, 200), !!m.on, Number(m.wait) || 0, Array.isArray(m.others) ? m.others.slice(0, 200).map((x) => String(x).slice(0, 200)) : []);
+});
+
 // ---- the live picture on the wall, as colours only (eye.cjs) ----
 const { Eye, Teller, Asker, screens } = require("./eye.cjs");
 const toMain = (ch, v) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, v); };
@@ -241,5 +253,5 @@ else {
   app.whenReady().then(main);
   app.on("window-all-closed", () => app.quit());
   startGuard();
-  app.on("before-quit", () => { app.isQuitting = true; try { remote.close(); } catch {} try { server && server.kill(); } catch {} try { guard && guard.disconnect(); } catch {} try { wall && wall.disconnect(); } catch {} });
+  app.on("before-quit", () => { app.isQuitting = true; try { remote.close(); } catch {} try { server && server.kill(); } catch {} try { guard && guard.disconnect(); } catch {} try { wall && wall.disconnect(); } catch {} try { sx && sx.close(); } catch {} });
 }
