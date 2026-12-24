@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld("le", {
     find: (port) => ipcRenderer.invoke("le-wall-ask", { what: "find", port: Number(port) || 8080 }), thumb: (id, last) => ipcRenderer.invoke("le-wall-ask", { what: "thumb", id: String(id), last: String(last) }),
     on: (cb) => { ipcRenderer.removeAllListeners("le-wall"); ipcRenderer.on("le-wall", (_e, s) => cb(s)); } },
   /** ShowXpress over the network: its buttons by name */
-  sx: { connect: (host, port) => ipcRenderer.send("le-sx", { type: "connect", host: String(host), port: Number(port) }), password: (p) => ipcRenderer.send("le-sx", { type: "password", password: String(p) }), close: () => ipcRenderer.send("le-sx", { type: "close" }),
+  sx: { find: () => ipcRenderer.invoke("le-sx-find"), connect: (host, port) => ipcRenderer.send("le-sx", { type: "connect", host: String(host), port: Number(port) }), password: (p) => ipcRenderer.send("le-sx", { type: "password", password: String(p) }), close: () => ipcRenderer.send("le-sx", { type: "close" }),
     do: (name, on, wait, others) => ipcRenderer.send("le-sx", { type: "do", name: String(name), on: !!on, wait: Number(wait) || 0, others: (others || []).map(String) }), on: (cb) => { ipcRenderer.removeAllListeners("le-sx"); ipcRenderer.on("le-sx", (_e, s) => cb(s)); } },
   /** the live colours of the wall: watch a screen of this computer, or ask the wall computer */
   eye: { screens: () => ipcRenderer.invoke("le-eye-screens"), watch: (screen) => ipcRenderer.send("le-eye", { screen }), ask: (host) => ipcRenderer.send("le-eye", { host: String(host) }), stop: () => ipcRenderer.send("le-eye", {}),

@@ -1,6 +1,6 @@
 // Speaks to ShowXpress over the network, the way its own phone app does (its published "external application" protocol).
 // It asks for the list of buttons, and presses or lets go of one by its name. Nothing here can change the show itself.
-const net = require("node:net");
+const net = require("node:net"), os = require("node:os");
 const norm = (s) => String(s).trim().toLowerCase().replace(/\s+/g, " ");
 const plain = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16) || 32)).replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n) || 32)).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 const attr = (s, n) => { const m = new RegExp(`\\b${n}\\s*=\\s*["'\u201c\u201d]([^"'\u201c\u201d]*)`, "i").exec(s); return m ? plain(m[1]) : ""; };
@@ -72,4 +72,20 @@ class ShowXpress {
     if (on) { const old = this.plans.get(key); if (old) { clearTimeout(old.t); this.timers.delete(old.t); } this.plans.set(key, { t, due, others: others || [] }); }
   }
 }
-module.exports = { ShowXpress, parseList, norm };
+/** Is ShowXpress there? It greets anyone who says hello, or says the password is wrong. Anything else on that port is not it. */
+const greets = (host, port, ms) => new Promise((done) => {
+  let buf = "", up = false; const s = net.connect({ host, port }), end = (v) => { clearTimeout(t); s.destroy(); done(v); }, t = setTimeout(() => end(up ? "quiet" : ""), ms); s.setEncoding("utf8");
+  s.on("connect", () => { up = true; s.write("HELLO|Light Engine Creator|\r\n"); }); s.on("data", (d) => { buf = (buf + d).slice(0, 200); if (/HELLO|ERROR\|BAD PASSWORD/i.test(buf)) end("yes"); }); s.on("error", () => end("")); s.on("close", () => end(up ? "quiet" : ""));
+});
+const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/, num = (a) => a.split(".").reduce((n, x) => n * 256 + Number(x), 0), dot = (n) => [24, 16, 8, 0].map((b) => Math.floor(n / 2 ** b) % 256).join(".");
+/** This computer, then the networks it is on (up to 1,022 addresses each), only when someone presses the button. */
+async function findSx(port = 7348, nets = os.networkInterfaces(), ms = 900) {
+  const hosts = ["127.0.0.1"], own = new Set();
+  for (const [name, list] of Object.entries(nets)) for (const a of list || []) if (!a.internal && a.family === "IPv4" && PRIVATE.test(a.address) && !/docker|vbox|vmnet|vethernet|utun|tailscale/i.test(name)) {
+    own.add(a.address); const size = Math.min(1024, 2 ** 32 - num(a.netmask || "255.255.255.0")), first = Math.floor(num(a.address) / size) * size; for (let i = 1; i < size - 1; i++) hosts.push(dot(first + i));
+  }
+  const list = [...new Set(hosts)].filter((h) => !own.has(h)).slice(0, 2 * 1024), out = []; let at = 0;
+  await Promise.all(Array.from({ length: 128 }, async () => { while (at < list.length) { const host = list[at++], v = await greets(host, port, ms); if (v) out.push({ host, sure: v === "yes" }); } }));
+  return out.sort((a, b) => Number(b.sure) - Number(a.sure));
+}
+module.exports = { findSx, ShowXpress, parseList, norm };

@@ -86,7 +86,8 @@ ipcMain.on("le-wall", (_e, m) => {
 ipcMain.handle("le-wall-ask", (_e, q) => new Promise((done) => { const n = ++askN, t = setTimeout(() => { asks.delete(n); done(null); }, 25000); asks.set(n, (v) => { clearTimeout(t); done(v); }); toWall({ type: "ask", n, what: q && q.what, port: q && q.port, id: q && q.id, last: q && q.last }); }));
 
 // ---- ShowXpress on the network. The password stays on this computer, out of the room file and the reports ----
-const { ShowXpress } = require("./sx.cjs");
+const { ShowXpress, findSx } = require("./sx.cjs"); let sxLook = null;
+ipcMain.handle("le-sx-find", () => (sxLook = sxLook || findSx().catch(() => []).finally(() => { sxLook = null; })));
 const SX = () => path.join(app.getPath("userData"), "showxpress.json"), sxPassword = () => { try { return String(JSON.parse(require("node:fs").readFileSync(SX(), "utf8")).password || ""); } catch { return ""; } };
 let sx = null, sxState = null; const sxTell = (s) => { sxState = s; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-sx", s); };
 ipcMain.on("le-sx", (_e, m) => {
