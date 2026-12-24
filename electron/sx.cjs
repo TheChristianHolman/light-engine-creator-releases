@@ -16,13 +16,13 @@ function parseList(xml) {
 }
 
 class ShowXpress {
-  constructor(onState) { this.onState = onState; this.at = null; this.sock = null; this.list = []; this.down = new Map(); this.raw = new Map(); this.in = false; this.why = ""; this.retry = null; this.timers = new Set(); this.pressedAt = new Map(); this.n = 0; }
+  constructor(onState) { this.onState = onState; this.at = null; this.sock = null; this.list = []; this.down = new Map(); this.raw = new Map(); this.in = false; this.why = ""; this.retry = null; this.timers = new Set(); this.pressedAt = new Map(); this.plans = new Map(); this.n = 0; }
   connect(at) { this.close(); this.at = at; this.open(); }
-  close() { this.at = null; clearTimeout(this.retry); for (const t of this.timers) clearTimeout(t); this.timers.clear(); if (this.sock) { const s = this.sock; this.sock = null; s.destroy(); } this.in = false; this.list = []; this.raw.clear(); this.down.clear(); this.why = ""; this.tell(); }
+  close() { this.at = null; clearTimeout(this.retry); for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.plans.clear(); if (this.sock) { const s = this.sock; this.sock = null; s.destroy(); } this.in = false; this.list = []; this.raw.clear(); this.down.clear(); this.why = ""; this.tell(); }
   tell() { this.onState({ on: this.in, why: this.why, buttons: this.in ? this.list : [] }); }
   open() {
     if (!this.at) return; const s = net.connect({ host: this.at.host, port: this.at.port }); this.sock = s; let buf = "", asked = null; s.setEncoding("utf8"); s.setNoDelay(true); s.setKeepAlive(true, 5000);
-    const waiting = setTimeout(() => { if (this.sock === s && !this.in) { this.why = this.why || "silent"; s.destroy(); } }, 5000);
+    const waiting = setTimeout(() => { if (this.sock === s && !this.in) { this.why = this.why || (s.connecting ? "unreachable" : "silent"); s.destroy(); } }, 5000);
     s.on("connect", () => s.write(`HELLO|Light Engine Creator|${this.at ? this.at.password : ""}\r\n`));
     s.on("data", (d) => {
       if (this.sock !== s) return; buf += d; if (buf.length > 4e6) { s.destroy(); return; }
@@ -52,10 +52,24 @@ class ShowXpress {
    * others: the rest of its group. Whichever of them is on is let go just after, so a group never shows two colours.
    */
   do(name, on, wait, others) {
-    const go = () => { const k = norm(name), raw = this.raw.get(k); if (!this.in || !this.sock || raw === undefined || /[|\r]/.test(raw) || !!this.down.get(k) === on) return; this.down.set(k, on); this.sock.write(`${on ? "BUTTON_PRESS" : "BUTTON_RELEASE"}|${raw}\r\n`); };
-    if (on) { const at = () => { const n = ++this.n; this.pressedAt.set(norm(name), n); for (const o of others || []) if (norm(o) !== norm(name) && this.down.get(norm(o))) { const t = setTimeout(() => { this.timers.delete(t); if ((this.pressedAt.get(norm(o)) || 0) < n) this.do(o, false, 0); }, 30); this.timers.add(t); } }; if (wait > 0) { const t = setTimeout(() => { this.timers.delete(t); at(); }, Math.min(wait, 5000)); this.timers.add(t); } else at(); }
-    if (!(wait > 0)) { go(); return; }
-    const t = setTimeout(() => { this.timers.delete(t); go(); }, Math.min(wait, 5000)); this.timers.add(t);
+    const key = norm(name), due = Date.now() + Math.max(0, Math.min(wait || 0, 5000));
+    const later = (fn, ms) => { const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms); this.timers.add(t); return t; };
+    const go = (n, down) => { const k = norm(n), raw = this.raw.get(k); if (!this.in || !this.sock || raw === undefined || /[|\r]/.test(raw) || !!this.down.get(k) === down) return; this.down.set(k, down); this.sock.write(`${down ? "BUTTON_PRESS" : "BUTTON_RELEASE"}|${raw}\r\n`); };
+    // Letting go before a planned press has landed: the press must not land afterwards, or a blackout would light up again.
+    // The colour it was going to replace goes too, since nothing else would let go of that one now.
+    const plan = this.plans.get(key);
+    if (!on && plan && plan.due >= due) { clearTimeout(plan.t); this.timers.delete(plan.t); this.plans.delete(key); for (const o of plan.others) if (norm(o) !== key) this.do(o, false, 0); }
+    // The newest request for a group wins: anything planned for later in the same group by an older one is dropped.
+    if (on) for (const o of others || []) { const k = norm(o), p = k !== key && this.plans.get(k); if (p && p.due >= due) { clearTimeout(p.t); this.timers.delete(p.t); this.plans.delete(k); } }
+    const act = () => {
+      if (!on) { go(name, false); return; }
+      this.plans.delete(key); const n = ++this.n; this.pressedAt.set(key, n);
+      for (const o of others || []) if (norm(o) !== key && this.down.get(norm(o))) later(() => { if ((this.pressedAt.get(norm(o)) || 0) < n) go(o, false); }, 30);
+      go(name, true);
+    };
+    if (!(due > Date.now())) { act(); return; }
+    const t = later(act, due - Date.now());
+    if (on) { const old = this.plans.get(key); if (old) { clearTimeout(old.t); this.timers.delete(old.t); } this.plans.set(key, { t, due, others: others || [] }); }
   }
 }
 module.exports = { ShowXpress, parseList, norm };
