@@ -55,20 +55,22 @@ class ShowXpress {
     const key = norm(name), due = Date.now() + Math.max(0, Math.min(wait || 0, 5000));
     const later = (fn, ms) => { const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms); this.timers.add(t); return t; };
     const go = (n, down) => { const k = norm(n), raw = this.raw.get(k); if (!this.in || !this.sock || raw === undefined || /[|\r]/.test(raw) || !!this.down.get(k) === down) return; this.down.set(k, down); this.sock.write(`${down ? "BUTTON_PRESS" : "BUTTON_RELEASE"}|${raw}\r\n`); };
+    // A press can be due and still waiting its turn when the computer is busy. Asked to act now, whatever has not gone out yet does not go out at all.
+    const now = due <= Date.now(), waits = (p) => now || p.due >= due;
     // Letting go before a planned press has landed: the press must not land afterwards, or a blackout would light up again.
     // The colour it was going to replace goes too, since nothing else would let go of that one now.
     const plan = this.plans.get(key);
-    if (!on && plan && plan.due >= due) { clearTimeout(plan.t); this.timers.delete(plan.t); this.plans.delete(key); for (const o of plan.others) if (norm(o) !== key) this.do(o, false, 0); }
+    if (!on && plan && waits(plan)) { clearTimeout(plan.t); this.timers.delete(plan.t); this.plans.delete(key); for (const o of plan.others) if (norm(o) !== key) this.do(o, false, 0); }
     // The newest request for a group wins: anything planned for later in the same group by an older one is dropped.
-    if (on) for (const o of others || []) { const k = norm(o), p = k !== key && this.plans.get(k); if (p && p.due >= due) { clearTimeout(p.t); this.timers.delete(p.t); this.plans.delete(k); } }
+    if (on) for (const o of others || []) { const k = norm(o), p = k !== key && this.plans.get(k); if (p && waits(p)) { clearTimeout(p.t); this.timers.delete(p.t); this.plans.delete(k); } }
     const act = () => {
       if (!on) { go(name, false); return; }
-      this.plans.delete(key); const n = ++this.n; this.pressedAt.set(key, n);
+      const mine = this.plans.get(key); if (mine) { clearTimeout(mine.t); this.timers.delete(mine.t); this.plans.delete(key); } const n = ++this.n; this.pressedAt.set(key, n);
       for (const o of others || []) if (norm(o) !== key && this.down.get(norm(o))) later(() => { if ((this.pressedAt.get(norm(o)) || 0) < n) go(o, false); }, 30);
       go(name, true);
     };
-    if (!(due > Date.now())) { act(); return; }
-    const t = later(act, due - Date.now());
+    if (now) { act(); return; }
+    const t = later(act, Math.max(0, due - Date.now()));
     if (on) { const old = this.plans.get(key); if (old) { clearTimeout(old.t); this.timers.delete(old.t); } this.plans.set(key, { t, due, others: others || [] }); }
   }
 }
