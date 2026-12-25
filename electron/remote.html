@@ -101,7 +101,7 @@ function tonight(){const N=S.tonight,out=warnings(),A=k=>()=>send({do:"again",k}
   const two=el("div","duo");two.append(btn(N.paused?"on":"",N.paused?"resume":"pause",()=>send({do:"pause"})),btn(S.hold==="house"?"on":"","house look",()=>send({do:"house"})),btn("","new colours",()=>send({do:"colours"})),stop);
   const now=el("div","now"),c=el("div");c.append(...N.colours.map(x=>{const i=el("i");i.style.background=x;return i;}));now.append(el("span","",N.said?"":"showing now"),el("b","",N.said||N.showing.join(", ")||"nothing to lean on just now"),c);
   const like=el("div","duo"),m=btn("","more like this",()=>send({do:"more"})),l=btn("","less like this",()=>send({do:"less"}));m.disabled=l.disabled=!N.showing.length;like.append(m,l);
-  const k=el("div","g m");k.append(fader("drive","intensity",0,v=>drag("drive",{do:"drive",v})));const r=[...out,two,now,like,k];
+  const k=el("div","g m");k.append(fader("drive","intensity",0,v=>drag("drive",{do:"drive",v})));const r=[...out,two,...(N.rate===false?[]:[now,like]),k];
   if(N.moves.length){const w=el("div","mv");w.append(...N.moves.map(([id,name,on])=>btn(on?"on":"",name,()=>send({do:"move",id}))));r.push(el("p","hd","moving heads, for half a minute"),w);}return r;}
 /** one light at a time, walking round the room */
 function check(){const C=S.check,W=k=>()=>send({do:"walk",k}),q=C.q,d=el("div","q");if(!q){d.append(el("b","","Check the lights"),el("p","",C.why||C.msg||C.sum));const b=btn("big hot",C.msg&&!C.why?"check them again":"start",W("start"));b.disabled=!!C.why;d.append(b,el("p","","Walk round with the phone. One light at a time blinks, and you say what you see."));return[d];}

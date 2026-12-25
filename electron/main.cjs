@@ -99,11 +99,12 @@ ipcMain.handle("le-save-show", async (_e, m) => {
     return { folder: path.basename(dir) };
   } catch { return { error: "write" }; }
 });
-let sx = null, sxState = null; const sxTell = (s) => { sxState = s; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-sx", s); };
+let sx = null, sxState = null, sxWatch = false; const sxTell = (s) => { sxState = s; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-sx", s); };
 ipcMain.on("le-sx", (_e, m) => {
   if (!m) return;
   if (m.type === "password") { try { require("node:fs").writeFileSync(SX(), JSON.stringify({ password: String(m.password || "").replace(/[|\r\n]/g, "").slice(0, 80) }), { mode: 0o600 }); } catch { /* asked again next time */ } if (sx && sx.at) sx.connect({ ...sx.at, password: sxPassword() }); }
-  else if (m.type === "connect") { const port = Number(m.port) || 7348; if (!LOCAL_V4.test(m.host) || m.host.startsWith("255.") || port < 1 || port > 65535) return; sx = sx || new ShowXpress(sxTell); if (sx.at && sx.at.host === m.host && sx.at.port === port) { if (sxState) sxTell(sxState); return; } sx.connect({ host: m.host, port, password: sxPassword() }); }
+  else if (m.type === "connect") { const port = Number(m.port) || 7348; if (!LOCAL_V4.test(m.host) || m.host.startsWith("255.") || port < 1 || port > 65535) return; if (!sx) { sx = new ShowXpress(sxTell); sx.watching = sxWatch; sx.onHand = (name, on) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-sx-hand", { name, on }); }; } if (sx.at && sx.at.host === m.host && sx.at.port === port) { if (sxState) sxTell(sxState); return; } sx.connect({ host: m.host, port, password: sxPassword() }); }
+  else if (m.type === "watch") { sxWatch = !!m.on; if (sx) sx.watch(sxWatch); }
   else if (m.type === "close") { if (sx) sx.close(); }
   else if (m.type === "do" && sx) sx.do(String(m.name).slice(0, 200), !!m.on, Number(m.wait) || 0, Array.isArray(m.others) ? m.others.slice(0, 200).map((x) => String(x).slice(0, 200)) : []);
 });
