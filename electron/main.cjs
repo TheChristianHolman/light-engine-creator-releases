@@ -89,6 +89,16 @@ ipcMain.handle("le-wall-ask", (_e, q) => new Promise((done) => { const n = ++ask
 const { ShowXpress, findSx } = require("./sx.cjs"); let sxLook = null;
 ipcMain.handle("le-sx-find", () => (sxLook = sxLook || findSx().catch(() => []).finally(() => { sxLook = null; })));
 const SX = () => path.join(app.getPath("userData"), "showxpress.json"), sxPassword = () => { try { return String(JSON.parse(require("node:fs").readFileSync(SX(), "utf8")).password || ""); } catch { return ""; } };
+// A new show for ShowXpress, saved as a new folder in Downloads. Never over anything that is there, and never inside ShowXpress's own folder.
+ipcMain.handle("le-save-show", async (_e, m) => {
+  const fsp = require("node:fs/promises"); try {
+    const name = String((m && m.name) || "").replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60), files = Object.entries((m && m.files) || {}); if (!name || !files.length || files.length > 5000) return { error: "empty" };
+    for (const [p, t] of files) if (typeof t !== "string" || t.length > 4e6 || !/\.(ini|txt|scex)$/.test(p) || p.split("/").some((x) => !x || /^\.+$|[<>:"\\|?*\x00-\x1f]/.test(x))) return { error: "name" };
+    const base = app.getPath("downloads"); let dir = "", made = false; for (let n = 1; n < 100 && !made; n++) { dir = path.join(base, n === 1 ? name : `${name} ${n}`); try { await fsp.mkdir(dir); made = true; } catch (e) { if (e.code !== "EEXIST") throw e; } } if (!made) return { error: "full" };
+    for (const [p, t] of files) { const to = path.join(dir, ...p.split("/")); await fsp.mkdir(path.dirname(to), { recursive: true }); await fsp.writeFile(to, t, { flag: "wx" }); }
+    return { folder: path.basename(dir) };
+  } catch { return { error: "write" }; }
+});
 let sx = null, sxState = null; const sxTell = (s) => { sxState = s; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("le-sx", s); };
 ipcMain.on("le-sx", (_e, m) => {
   if (!m) return;
