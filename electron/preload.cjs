@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld("le", {
   artnet: (host, universe, data, risky) => ipcRenderer.send("le-artnet", String(host), Number(universe), data, risky || []),
   /** this version has the watchdog that switches fog and lasers off if the app freezes */
   guard: true,
+  /** keep this computer awake while a night runs */
+  awake: (on) => ipcRenderer.send("le-awake", !!on),
+  /** the screen died and is open again: ready to carry the night on */
+  back: () => ipcRenderer.send("le-back"),
   /** the phone remote: a code and PIN for one phone, what the phones show, and what they press */
   remote: { invite: () => ipcRenderer.invoke("le-remote-invite"), stopInvite: () => ipcRenderer.send("le-remote-stop-invite"), state: (s) => ipcRenderer.send("le-remote-state", s), drop: (id) => ipcRenderer.send("le-remote-drop", id), close: () => ipcRenderer.send("le-remote-close"),
     on: (cb) => { ipcRenderer.removeAllListeners("le-remote"); ipcRenderer.on("le-remote", (_e, m) => cb(m)); } },
@@ -19,6 +23,9 @@ contextBridge.exposeInMainWorld("le", {
   /** the live colours of the wall: watch a screen of this computer, or ask the wall computer */
   eye: { screens: () => ipcRenderer.invoke("le-eye-screens"), watch: (screen) => ipcRenderer.send("le-eye", { screen }), ask: (host) => ipcRenderer.send("le-eye", { host: String(host) }), stop: () => ipcRenderer.send("le-eye", {}),
     on: (rgb, state) => { ipcRenderer.removeAllListeners("le-eye-rgb"); ipcRenderer.removeAllListeners("le-eye-state"); ipcRenderer.on("le-eye-rgb", (_e, d) => rgb(d)); ipcRenderer.on("le-eye-state", (_e, s) => state(s)); } },
+  /** a wall on an HDMI cable: the screens of this computer, and filling one with the app's own visuals */
+  hdmi: { list: () => ipcRenderer.invoke("le-hdmi-list"), open: (s) => ipcRenderer.send("le-hdmi", s), close: () => ipcRenderer.send("le-hdmi", null), now: (n) => ipcRenderer.send("le-hdmi-now", n),
+    on: (state, changed) => { ipcRenderer.removeAllListeners("le-hdmi-state"); ipcRenderer.removeAllListeners("le-hdmi-changed"); ipcRenderer.on("le-hdmi-state", (_e, s) => state(s)); ipcRenderer.on("le-hdmi-changed", () => changed()); } },
   /** make this computer the one that runs the video wall. The app opens again as that */
   wallComputer: () => ipcRenderer.send("le-wall-computer"),
   /** switch the pretend lighting box on or off. cb gets each universe exactly as it arrived over the network */

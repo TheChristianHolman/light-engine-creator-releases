@@ -1,6 +1,6 @@
 // Light Engine Creator desktop shell. Shows the launcher, starts the app's own local server
 // (this computer only), then opens the instrument. Runs the same on Windows, macOS and Linux.
-const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session, shell, systemPreferences } = require("electron");
+const { powerSaveBlocker, app, BrowserWindow, desktopCapturer, dialog, ipcMain, session, shell, systemPreferences } = require("electron");
 const dgram = require("node:dgram");
 const os = require("node:os");
 const { fork } = require("node:child_process");
@@ -120,6 +120,13 @@ ipcMain.on("le-eye", (_e, m) => {
   else if (m.host) { if (eye) eye.stop(); asker = asker || new Asker(eyeFrame, eyeState); asker.ask(String(m.host)); }
   else { if (eye) eye.stop(); if (asker) asker.stop(); }
 });
+// ---- a wall on an HDMI cable, filled by the app itself (hdmi.cjs) ----
+const { Hdmi } = require("./hdmi.cjs"); let hdmi = null;
+const hdmiOn = () => (hdmi = hdmi || new Hdmi(() => mainWin, (s) => toMain("le-hdmi-state", s), eyeFrame, () => toMain("le-hdmi-changed")));
+const num = (v, a, b, or) => (Number.isFinite(Number(v)) ? Math.max(a, Math.min(b, Number(v))) : or);
+ipcMain.handle("le-hdmi-list", () => hdmiOn().list());
+ipcMain.on("le-hdmi", (_e, m) => { if (m && m.id) hdmiOn().open({ id: String(m.id).slice(0, 40), name: String(m.name).slice(0, 80), w: num(m.w, 0, 1e5, 0), h: num(m.h, 0, 1e5, 0) }); else if (hdmi) hdmi.close(); });
+ipcMain.on("le-hdmi-now", (e, n) => { if (!hdmi || !n || !mainWin || e.sender !== mainWin.webContents) return; const rgb = (c) => [0, 1, 2].map((i) => num(c && c[i], 0, 255, 0)); hdmi.show({ part: String(n.part), look: String(n.look), bpm: num(n.bpm, 0, 300, 0), next: num(n.next, -2000, 5000, 0), bar: num(n.bar, 0, 1e6, 0), energy: num(n.energy, 0, 1, 0), colours: (Array.isArray(n.colours) && n.colours.length ? n.colours : [[60, 90, 255]]).slice(0, 2).map(rgb), light: num(n.light, 0, 1, 1), black: !!n.black, still: !!n.still }); });
 // ---- "this computer runs the video wall": the app opens as the eye and nothing else ----
 const fs = require("node:fs"), ROLE = () => path.join(app.getPath("userData"), "wall-computer.json");
 const role = () => { try { return JSON.parse(fs.readFileSync(ROLE(), "utf8")); } catch { return null; } };
@@ -252,10 +259,21 @@ async function main() {
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(`http://127.0.0.1:${port}/`)) e.preventDefault(); });
+  // The screen of the app can die while the rest lives on, for instance when the graphics driver gives up. Open it again and let a running night carry on.
+  let falls = [];
+  win.webContents.on("render-process-gone", (_e, d) => {
+    if (app.isQuitting || d.reason === "clean-exit" || win.isDestroyed()) return; const now = Date.now(); falls = falls.filter((t) => now - t < 600000); falls.push(now);
+    if (falls.length > 4) { dialog.showMessageBox(win, { type: "error", message: "The app keeps stopping", detail: "Restart this computer, then open Light Engine Creator again. Your room and nights are kept." }); return; }
+    setTimeout(async () => { if (win.isDestroyed()) return; try { await win.loadURL(`http://127.0.0.1:${port}/?back`); } catch (e) { console.error(e); } }, 150 * falls.length);
+  });
+  // some ways of hearing this computer only open when a person asked. Someone did, before the screen died
+  ipcMain.on("le-back", (e) => { if (e.sender === win.webContents && falls.length) win.webContents.executeJavaScript("window.leBack && window.leBack()", true).catch(() => {}); });
   await win.loadURL(`http://127.0.0.1:${port}/`);
   setTimeout(() => { win.show(); if (!splash.isDestroyed()) splash.close(); }, Math.max(0, 1400 - (Date.now() - started)));
 }
 
+// A laptop that goes to sleep takes the lights with it, so it is kept awake while a night runs, whatever window is in front.
+let awake = null; ipcMain.on("le-awake", (_e, on) => { if (on && awake === null) awake = powerSaveBlocker.start("prevent-display-sleep"); if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; } });
 app.setName("Light Engine Creator");
 // lets macOS hand over the sound the computer is playing (needs macOS 13 or newer and screen recording permission)
 app.commandLine.appendSwitch("enable-features", "MacLoopbackAudioForScreenShare");

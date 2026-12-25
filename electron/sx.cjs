@@ -16,9 +16,15 @@ function parseList(xml) {
 }
 
 class ShowXpress {
-  constructor(onState) { this.onState = onState; this.at = null; this.sock = null; this.list = []; this.down = new Map(); this.raw = new Map(); this.in = false; this.why = ""; this.retry = null; this.timers = new Set(); this.pressedAt = new Map(); this.plans = new Map(); this.n = 0; }
-  connect(at) { this.close(); this.at = at; this.open(); }
-  close() { this.at = null; clearTimeout(this.retry); for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.plans.clear(); if (this.sock) { const s = this.sock; this.sock = null; s.destroy(); } this.in = false; this.list = []; this.raw.clear(); this.down.clear(); this.why = ""; this.tell(); }
+  constructor(onState) { this.onState = onState; this.at = null; this.sock = null; this.list = []; this.down = new Map(); this.raw = new Map(); this.in = false; this.why = ""; this.retry = null; this.timers = new Set(); this.pressedAt = new Map(); this.plans = new Map(); this.n = 0; this.ask = null; this.wire = 0; this.full = false; }
+  /** Opening another show in ShowXpress does not always tell us. So the names are looked at again every few seconds, less often while presses are going out. */
+  look() { clearInterval(this.ask); let n = 0; this.ask = setInterval(() => { if (!this.in || !this.sock) return; n++; if (Date.now() - this.wire > 4000 || n % 6 === 0) this.sock.write("BUTTON_LIST\r\n"); }, ShowXpress.EVERY); if (this.ask.unref) this.ask.unref(); }
+  /** Asked for the link it already has, for instance when the app's screen was opened again: keep it, and with it the memory of what is pressed. */
+  connect(at) {
+    if (this.in && this.sock && this.at && at && this.at.host === at.host && this.at.port === at.port && this.at.password === at.password) { for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.plans.clear(); this.tell(); this.sock.write("BUTTON_LIST\r\n"); return; }
+    this.close(); this.at = at; this.open();
+  }
+  close() { this.at = null; clearTimeout(this.retry); clearInterval(this.ask); for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.plans.clear(); if (this.sock) { const s = this.sock; this.sock = null; s.destroy(); } this.in = false; this.list = []; this.raw.clear(); this.down.clear(); this.why = ""; this.tell(); }
   tell() { this.onState({ on: this.in, why: this.why, buttons: this.in ? this.list : [] }); }
   open() {
     if (!this.at) return; const s = net.connect({ host: this.at.host, port: this.at.port }); this.sock = s; let buf = "", asked = null; s.setEncoding("utf8"); s.setNoDelay(true); s.setKeepAlive(true, 5000);
@@ -29,7 +35,7 @@ class ShowXpress {
       for (;;) {
         buf = buf.replace(/^[\r\n\0]+/, "");
         if (buf.startsWith("BUTTON_LIST|")) { // the list can run over many lines
-          const end = buf.indexOf("</buttons>"); if (end < 0) { clearTimeout(asked); asked = setTimeout(() => { if (this.sock === s && buf.startsWith("BUTTON_LIST|")) { this.took(buf); buf = ""; } }, 1500); return; }
+          const end = buf.indexOf("</buttons>"); if (end < 0) { clearTimeout(asked); asked = setTimeout(() => { if (this.sock === s && buf.startsWith("BUTTON_LIST|")) { const twice = !this.in || buf === this.half; this.half = buf; if (twice) this.took(buf); buf = ""; } /* a list with no end may have been cut short: once linked, it has to come the same way twice */ }, 1500); return; }
           clearTimeout(asked); this.took(buf.slice(0, end)); buf = buf.slice(end + 10); continue;
         }
         const n = buf.search(/[\r\n]/); if (n < 0) return; const line = buf.slice(0, n); buf = buf.slice(n); this.heard(line, s);
@@ -44,9 +50,14 @@ class ShowXpress {
     else if (what === "ERROR") { if (/PASSWORD/i.test(v)) { this.why = "password"; s.destroy(); } }
     else if (what === "BUTTON_PRESS") this.down.set(norm(v), true);
     else if (what === "BUTTON_RELEASE") this.down.set(norm(v), false);
-    else if (what === "INTERFACE_CHANGE") s.write("BUTTON_LIST\r\n");
+    else if (what === "INTERFACE_CHANGE") { this.full = true; s.write("BUTTON_LIST\r\n"); }
   }
-  took(xml) { this.list = parseList(xml); this.raw = new Map(this.list.map((b) => [norm(b.name), b.name])); this.down = new Map(this.list.map((b) => [norm(b.name), b.pressed])); this.in = true; this.why = ""; this.tell(); }
+  took(xml) {
+    const list = parseList(xml), key = (l) => l.map((b) => `${b.page}|${b.name}|${b.flash}`).join("\n"); const told = this.full; this.full = false;
+    if (!told && this.in && key(list) === key(this.list)) return; // a routine look, and it is the same show: what we pressed is known best here
+    if (this.in && key(list) !== key(this.list)) { for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.plans.clear(); } // another show is open: nothing planned for the old one goes out
+    if (!this.in) this.look();
+    this.list = list; this.raw = new Map(this.list.map((b) => [norm(b.name), b.name])); this.down = new Map(this.list.map((b) => [norm(b.name), b.pressed])); this.in = true; this.why = ""; this.tell(); }
   /**
    * Press or let go of a button by name, now or a moment from now. Asking for what is already so sends nothing.
    * others: the rest of its group. Whichever of them is on is let go just after, so a group never shows two colours.
@@ -54,7 +65,7 @@ class ShowXpress {
   do(name, on, wait, others) {
     const key = norm(name), due = Date.now() + Math.max(0, Math.min(wait || 0, 5000));
     const later = (fn, ms) => { const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms); this.timers.add(t); return t; };
-    const go = (n, down) => { const k = norm(n), raw = this.raw.get(k); if (!this.in || !this.sock || raw === undefined || /[|\r]/.test(raw) || !!this.down.get(k) === down) return; this.down.set(k, down); this.sock.write(`${down ? "BUTTON_PRESS" : "BUTTON_RELEASE"}|${raw}\r\n`); };
+    const go = (n, down) => { const k = norm(n), raw = this.raw.get(k); if (!this.in || !this.sock || raw === undefined || /[|\r]/.test(raw) || !!this.down.get(k) === down) return; this.down.set(k, down); this.wire = Date.now(); this.sock.write(`${down ? "BUTTON_PRESS" : "BUTTON_RELEASE"}|${raw}\r\n`); };
     // A press can be due and still waiting its turn when the computer is busy. Asked to act now, whatever has not gone out yet does not go out at all.
     const now = due <= Date.now(), waits = (p) => now || p.due >= due;
     // Letting go before a planned press has landed: the press must not land afterwards, or a blackout would light up again.
@@ -90,4 +101,5 @@ async function findSx(port = 7348, nets = os.networkInterfaces(), ms = 900) {
   await Promise.all(Array.from({ length: 128 }, async () => { while (at < list.length) { const host = list[at++], v = await greets(host, port, ms); if (v) out.push({ host, sure: v === "yes" }); } }));
   return out.sort((a, b) => Number(b.sure) - Number(a.sure));
 }
+ShowXpress.EVERY = 5000;
 module.exports = { findSx, ShowXpress, parseList, norm };
