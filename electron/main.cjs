@@ -251,12 +251,16 @@ async function main() {
   win.setMenuBarVisibility(false);
   // While a night runs the page asks not to be closed, so a stray click cannot end a show. Without this
   // handler that request silently blocks the window from ever closing. Ask the person instead.
+  let ending = false;
   win.webContents.on("will-prevent-unload", (event) => {
     const choice = process.env.LE_TEST_CLOSE ? 1 : dialog.showMessageBoxSync(win, {
       type: "question", buttons: ["Keep the night running", "End the night and close"], defaultId: 0, cancelId: 0,
-      message: "A night is running", detail: "Closing now ends the night. Everything recorded so far is kept, and the app will offer to close it out next time it opens.",
+      message: "A night is running", detail: "Closing now ends the night. If the lights are live they go to the house look, and everything recorded is saved.",
     });
-    if (choice === 1) event.preventDefault();
+    if (choice !== 1) { app.isQuitting = false; return; }
+    // end it the way the end button does, then close. A page that does not answer is closed anyway
+    if (ending) return; ending = true; const bye = () => { if (!win.isDestroyed()) win.destroy(); };
+    const late = setTimeout(bye, 12000); win.webContents.executeJavaScript("window.leEnd ? window.leEnd() : undefined").catch(() => {}).then(() => setTimeout(() => { clearTimeout(late); bye(); }, 1500)); // a moment for the report to leave
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(`http://127.0.0.1:${port}/`)) e.preventDefault(); });
@@ -283,5 +287,7 @@ else {
   app.whenReady().then(main);
   app.on("window-all-closed", () => app.quit());
   startGuard();
-  app.on("before-quit", () => { app.isQuitting = true; try { remote.close(); } catch {} try { server && server.kill(); } catch {} try { guard && guard.disconnect(); } catch {} try { wall && wall.disconnect(); } catch {} try { sx && sx.close(); } catch {} });
+  app.on("before-quit", () => { app.isQuitting = true; });
+  // only once the windows are really gone: quitting can still be answered with "keep the night running"
+  app.on("will-quit", () => { try { remote.close(); } catch {} try { server && server.kill(); } catch {} try { guard && guard.disconnect(); } catch {} try { wall && wall.disconnect(); } catch {} try { sx && sx.close(); } catch {} });
 }
