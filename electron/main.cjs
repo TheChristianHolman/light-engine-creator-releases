@@ -123,11 +123,15 @@ ipcMain.on("le-eye", (_e, m) => {
 });
 // ---- a wall on an HDMI cable, filled by the app itself (hdmi.cjs) ----
 const { Hdmi } = require("./hdmi.cjs"); let hdmi = null;
-const hdmiOn = () => (hdmi = hdmi || new Hdmi(() => mainWin, (s) => toMain("le-hdmi-state", s), eyeFrame, () => toMain("le-hdmi-changed")));
+const hdmiOn = () => (hdmi = hdmi || new Hdmi(() => mainWin, (s) => toMain("le-hdmi-state", s), eyeFrame, () => toMain("le-hdmi-changed"), (d) => toMain("le-hdmi-pic", new Uint8Array(d))));
 const num = (v, a, b, or) => (Number.isFinite(Number(v)) ? Math.max(a, Math.min(b, Number(v))) : or);
 ipcMain.handle("le-hdmi-list", () => hdmiOn().list());
 ipcMain.on("le-hdmi", (_e, m) => { if (m && m.id) hdmiOn().open({ id: String(m.id).slice(0, 40), name: String(m.name).slice(0, 80), w: num(m.w, 0, 1e5, 0), h: num(m.h, 0, 1e5, 0) }); else if (hdmi) hdmi.close(); });
-ipcMain.on("le-hdmi-now", (e, n) => { if (!hdmi || !n || !mainWin || e.sender !== mainWin.webContents) return; const rgb = (c) => [0, 1, 2].map((i) => num(c && c[i], 0, 255, 0)); hdmi.show({ part: String(n.part), look: String(n.look), bpm: num(n.bpm, 0, 300, 0), next: num(n.next, -2000, 5000, 0), bar: num(n.bar, 0, 1e6, 0), energy: num(n.energy, 0, 1, 0), colours: (Array.isArray(n.colours) && n.colours.length ? n.colours : [[60, 90, 255]]).slice(0, 2).map(rgb), light: num(n.light, 0, 1, 1), black: !!n.black, still: !!n.still }); });
+const playOf = (p) => (p && typeof p === "object" ? { n: num(p.n, 0, 1e9, 0), id: String(p.id).slice(0, 60), kind: ["scene", "video", "image", "words"].includes(p.kind) ? p.kind : "scene", scene: String(p.scene || "").slice(0, 30), src: /^[a-f0-9]{16}$/.test(p.src) ? p.src : "", words: String(p.words || "").slice(0, 80), beats: num(p.beats, 0, 512, 0) } : null);
+ipcMain.on("le-hdmi-now", (e, n) => { if (!hdmi || !n || !mainWin || e.sender !== mainWin.webContents) return; const rgb = (c) => [0, 1, 2].map((i) => num(c && c[i], 0, 255, 0)); hdmi.show({ part: String(n.part).slice(0, 12), bpm: num(n.bpm, 0, 300, 0), next: num(n.next, -2000, 5000, 0), at: num(n.at, 0, 1e7, 0), energy: num(n.energy, 0, 1, 0), build: num(n.build, -1, 1, -1), fade: num(n.fade, 0, 5, 0.6), play: playOf(n.play), soon: playOf(n.soon), colours: (Array.isArray(n.colours) && n.colours.length ? n.colours : [[60, 90, 255]]).slice(0, 2).map(rgb), light: num(n.light, 0, 1, 1), black: !!n.black, still: !!n.still, pic: !!n.pic }); });
+const clips = require("./clips.cjs");
+ipcMain.handle("le-clips-add", (e) => (mainWin && e.sender === mainWin.webContents ? clips.add(mainWin) : { got: [], failed: [] }));
+ipcMain.on("le-clips-remove", (e, id) => { if (mainWin && e.sender === mainWin.webContents) clips.remove(id); });
 // ---- "this computer runs the video wall": the app opens as the eye and nothing else ----
 const fs = require("node:fs"), ROLE = () => path.join(app.getPath("userData"), "wall-computer.json");
 const role = () => { try { return JSON.parse(fs.readFileSync(ROLE(), "utf8")); } catch { return null; } };
@@ -235,7 +239,7 @@ async function main() {
   const splash = new BrowserWindow({ width: 560, height: 380, frame: false, transparent: true, resizable: false, show: false, alwaysOnTop: true, skipTaskbar: true });
   splash.loadFile(path.join(__dirname, "launcher.html"), { query: { v: pkg.version } });
   splash.once("ready-to-show", () => splash.show());
-  allowHardware(session.defaultSession);
+  allowHardware(session.defaultSession); clips.start();
   const started = Date.now();
   let port;
   try { port = await startServer(); } catch (e) { console.error(e); app.quit(); return; }

@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld("le", {
     on: (rgb, state) => { ipcRenderer.removeAllListeners("le-eye-rgb"); ipcRenderer.removeAllListeners("le-eye-state"); ipcRenderer.on("le-eye-rgb", (_e, d) => rgb(d)); ipcRenderer.on("le-eye-state", (_e, s) => state(s)); } },
   /** a wall on an HDMI cable: the screens of this computer, and filling one with the app's own visuals */
   hdmi: { list: () => ipcRenderer.invoke("le-hdmi-list"), open: (s) => ipcRenderer.send("le-hdmi", s), close: () => ipcRenderer.send("le-hdmi", null), now: (n) => ipcRenderer.send("le-hdmi-now", n),
+    add: () => ipcRenderer.invoke("le-clips-add"), remove: (id) => ipcRenderer.send("le-clips-remove", String(id)),
+    pic: (cb) => { ipcRenderer.removeAllListeners("le-hdmi-pic"); ipcRenderer.on("le-hdmi-pic", (_e, d) => cb(d)); },
     on: (state, changed) => { ipcRenderer.removeAllListeners("le-hdmi-state"); ipcRenderer.removeAllListeners("le-hdmi-changed"); ipcRenderer.on("le-hdmi-state", (_e, s) => state(s)); ipcRenderer.on("le-hdmi-changed", () => changed()); } },
   /** make this computer the one that runs the video wall. The app opens again as that */
   wallComputer: () => ipcRenderer.send("le-wall-computer"),
