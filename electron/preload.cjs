@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld("le", {
   guard: true,
   /** keep this computer awake while a night runs */
   awake: (on) => ipcRenderer.send("le-awake", !!on),
+  /** a night that starts by itself needs a computer that is not asleep. The screen may switch off */
+  stayUp: (on) => ipcRenderer.send("le-stay-up", !!on),
+  /** open with the computer: ask, or set. null where that is not possible */
+  atLogin: (on) => ipcRenderer.invoke("le-at-login", on),
   /** the screen died and is open again: ready to carry the night on */
   back: () => ipcRenderer.send("le-back"),
   /** the phone remote: a code and PIN for one phone, what the phones show, and what they press */

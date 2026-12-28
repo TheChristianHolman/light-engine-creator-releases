@@ -127,7 +127,7 @@ const hdmiOn = () => (hdmi = hdmi || new Hdmi(() => mainWin, (s) => toMain("le-h
 const num = (v, a, b, or) => (Number.isFinite(Number(v)) ? Math.max(a, Math.min(b, Number(v))) : or);
 ipcMain.handle("le-hdmi-list", () => hdmiOn().list());
 ipcMain.on("le-hdmi", (_e, m) => { if (m && m.id) hdmiOn().open({ id: String(m.id).slice(0, 40), name: String(m.name).slice(0, 80), w: num(m.w, 0, 1e5, 0), h: num(m.h, 0, 1e5, 0) }); else if (hdmi) hdmi.close(); });
-const playOf = (p) => (p && typeof p === "object" ? { n: num(p.n, 0, 1e9, 0), id: String(p.id).slice(0, 60), kind: ["scene", "video", "image", "words"].includes(p.kind) ? p.kind : "scene", scene: String(p.scene || "").slice(0, 30), src: /^[a-f0-9]{16}$/.test(p.src) ? p.src : "", words: String(p.words || "").slice(0, 80), beats: num(p.beats, 0, 512, 0) } : null);
+const playOf = (p) => (p && typeof p === "object" ? { n: num(p.n, 0, 1e9, 0), id: String(p.id).slice(0, 60), kind: ["scene", "video", "image", "words"].includes(p.kind) ? p.kind : "scene", scene: String(p.scene || "").slice(0, 30), src: /^[a-f0-9]{16}$/.test(p.src) ? p.src : "", words: String(p.words || "").slice(0, 80), beats: num(p.beats, 0, 512, 0), font: /^[a-z0-9-]{1,24}$/.test(p.font) ? p.font : "" } : null);
 ipcMain.on("le-hdmi-now", (e, n) => { if (!hdmi || !n || !mainWin || e.sender !== mainWin.webContents) return; const rgb = (c) => [0, 1, 2].map((i) => num(c && c[i], 0, 255, 0)); hdmi.show({ part: String(n.part).slice(0, 12), bpm: num(n.bpm, 0, 300, 0), next: num(n.next, -2000, 5000, 0), at: num(n.at, 0, 1e7, 0), energy: num(n.energy, 0, 1, 0), build: num(n.build, -1, 1, -1), fade: num(n.fade, 0, 5, 0.6), play: playOf(n.play), soon: playOf(n.soon), colours: (Array.isArray(n.colours) && n.colours.length ? n.colours : [[60, 90, 255]]).slice(0, 2).map(rgb), light: num(n.light, 0, 1, 1), black: !!n.black, still: !!n.still, pic: !!n.pic }); });
 const clips = require("./clips.cjs");
 ipcMain.handle("le-clips-add", (e) => (mainWin && e.sender === mainWin.webContents ? clips.add(mainWin) : { got: [], failed: [] }));
@@ -283,6 +283,8 @@ async function main() {
 
 // A laptop that goes to sleep takes the lights with it, so it is kept awake while a night runs, whatever window is in front.
 let awake = null; ipcMain.on("le-awake", (_e, on) => { if (on && awake === null) awake = powerSaveBlocker.start("prevent-display-sleep"); if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; } });
+let up = null; ipcMain.on("le-stay-up", (_e, on) => { if (on && up === null) up = powerSaveBlocker.start("prevent-app-suspension"); if (!on && up !== null) { powerSaveBlocker.stop(up); up = null; } });
+ipcMain.handle("le-at-login", (_e, on) => { if (process.platform === "linux") return null; if (typeof on === "boolean") app.setLoginItemSettings({ openAtLogin: on }); return app.getLoginItemSettings().openAtLogin; });
 app.setName("Light Engine Creator");
 // lets macOS hand over the sound the computer is playing (needs macOS 13 or newer and screen recording permission)
 app.commandLine.appendSwitch("enable-features", "MacLoopbackAudioForScreenShare");
