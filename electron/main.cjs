@@ -244,7 +244,7 @@ async function main() {
   let port;
   try { port = await startServer(); } catch (e) { console.error(e); app.quit(); return; }
   const win = new BrowserWindow({
-    width: 1500, height: 980, minWidth: 1024, minHeight: 700, show: false, backgroundColor: "#86867f", title: "Light Engine Creator",
+    width: 1500, height: 980, minWidth: 1024, minHeight: 700, show: false, backgroundColor: "#1f1f1e", title: "Light Engine Creator",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), additionalArguments: [`--le-site=${SITE}`, `--le-version=${pkg.version}`], backgroundThrottling: false },
   });
   mainWin = win; win.on("closed", () => app.quit()); // the eye has a window of its own, which nobody can see to close
