@@ -1,4 +1,4 @@
-The light library in Light Engine Creator (fixture-library.json) is made from two open projects, and a few lights we wrote ourselves from facts in the makers' manuals. Their files were changed: read, merged and rewritten into this app's own compact form.
+The light library in Light Engine Creator (fixture-library.json) is made from two open projects, and a few lights we wrote ourselves from facts in the makers' manuals. Their files were changed: read, merged and rewritten into this app's own compact form. What each value of a color wheel, gobo wheel, prism, zoom, iris and frost does comes from the same two projects.
 
 1. Open Fixture Library, https://open-fixture-library.org
 
